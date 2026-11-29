@@ -1,27 +1,41 @@
 import { NextRequest, NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
+import staticUsers from '../../../../../data/users.json';
 
 export const dynamic = 'force-dynamic';
 
-const USERS_FILE = path.join(process.cwd(), 'data/users.json');
+let memoizedUsers: any[] = (staticUsers || []) as any[];
+
+function isEdgeRuntime(): boolean {
+  return Boolean(
+    typeof (globalThis as any).WebSocketPair !== 'undefined' ||
+    (typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers') ||
+    process.env.CF_PAGES ||
+    process.env.CLOUDFLARE ||
+    process.env.VERCEL
+  );
+}
 
 function getUsers(): any[] {
-  try {
-    if (fs.existsSync(USERS_FILE)) {
-      return JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
-    }
-  } catch (e) {
-    console.error('Error reading users.json:', e);
+  if (memoizedUsers && Array.isArray(memoizedUsers) && memoizedUsers.length > 0) {
+    return memoizedUsers;
   }
-  return [];
+  memoizedUsers = (staticUsers || []) as any[];
+  return memoizedUsers;
 }
 
 function saveUsers(users: any[]) {
+  memoizedUsers = users;
+  if (isEdgeRuntime()) return;
+
   try {
-    fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2), 'utf8');
+    if (typeof process !== 'undefined' && process.cwd) {
+      const fs = require('fs');
+      const path = require('path');
+      const usersFile = path.join(process.cwd(), 'data/users.json');
+      fs.writeFileSync(usersFile, JSON.stringify(users, null, 2), 'utf8');
+    }
   } catch (e) {
-    console.error('Error writing users.json:', e);
+    console.warn('Cannot write to users.json in this runtime:', e);
   }
 }
 

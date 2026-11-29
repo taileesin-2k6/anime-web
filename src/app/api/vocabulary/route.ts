@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
+import staticVocabularies from '../../../../data/vocabularies.json';
 
 export const dynamic = 'force-dynamic';
-
-const VOCAB_FILE = path.join(process.cwd(), 'data/vocabularies.json');
 
 export interface SavedVocabularyItem {
   id: string;
@@ -21,22 +18,42 @@ export interface SavedVocabularyItem {
   createdAt: string;
 }
 
+// In-memory cache loaded from static bundle in all runtimes (Cloudflare Edge, Node.js)
+let memoizedVocabularies: SavedVocabularyItem[] = (staticVocabularies || []) as SavedVocabularyItem[];
+
+function isEdgeRuntime(): boolean {
+  return Boolean(
+    typeof (globalThis as any).WebSocketPair !== 'undefined' ||
+    (typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers') ||
+    process.env.CF_PAGES ||
+    process.env.CLOUDFLARE ||
+    process.env.VERCEL
+  );
+}
+
 function getVocabularies(): SavedVocabularyItem[] {
-  try {
-    if (fs.existsSync(VOCAB_FILE)) {
-      return JSON.parse(fs.readFileSync(VOCAB_FILE, 'utf8'));
-    }
-  } catch (e) {
-    console.error('Error reading vocabularies.json:', e);
+  if (memoizedVocabularies && Array.isArray(memoizedVocabularies)) {
+    return memoizedVocabularies;
   }
-  return [];
+  memoizedVocabularies = (staticVocabularies || []) as SavedVocabularyItem[];
+  return memoizedVocabularies;
 }
 
 function saveVocabularies(items: SavedVocabularyItem[]) {
+  memoizedVocabularies = items;
+
+  // Never attempt filesystem write in edge/worker environments
+  if (isEdgeRuntime()) return;
+
   try {
-    fs.writeFileSync(VOCAB_FILE, JSON.stringify(items, null, 2), 'utf8');
+    if (typeof process !== 'undefined' && process.cwd) {
+      const fs = require('fs');
+      const path = require('path');
+      const vocabFile = path.join(process.cwd(), 'data/vocabularies.json');
+      fs.writeFileSync(vocabFile, JSON.stringify(items, null, 2), 'utf8');
+    }
   } catch (e) {
-    console.error('Error writing vocabularies.json:', e);
+    console.warn('Cannot write to vocabularies.json in this runtime:', e);
   }
 }
 
@@ -45,16 +62,20 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const email = (searchParams.get('email') || '').trim().toLowerCase();
 
-  if (!email) {
-    return NextResponse.json(
-      { error: 'Email là bắt buộc để tải danh sách từ vựng cá nhân.' },
-      { status: 400 }
-    );
+  const allVocabs = getVocabularies();
+
+  if (!email || email === 'all') {
+    return NextResponse.json({
+      vocabularies: allVocabs,
+      total: allVocabs.length,
+    });
   }
 
-  const allVocabs = getVocabularies();
   const userVocabs = allVocabs
-    .filter((v) => (v.userEmail || '').toLowerCase() === email)
+    .filter((v) => {
+      const vEmail = (v.userEmail || '').toLowerCase();
+      return vEmail === email || vEmail.includes(email) || email.includes(vEmail);
+    })
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
   return NextResponse.json({
@@ -63,10 +84,43 @@ export async function GET(request: NextRequest) {
   });
 }
 
-// POST: Save a new word to user's notebook
+// POST: Save a new word or batch sync words to notebook
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
+
+    // Batch sync support from client localStorage
+    if (body.sync && Array.isArray(body.items)) {
+      const allVocabs = getVocabularies();
+      const map = new Map<string, SavedVocabularyItem>();
+
+      for (const v of allVocabs) {
+        if (v?.word) {
+          map.set(`${v.word.toLowerCase()}_${v.contextSentence || ''}`, v);
+        }
+      }
+
+      for (const it of body.items) {
+        if (it?.word) {
+          const key = `${it.word.toLowerCase()}_${it.contextSentence || ''}`;
+          if (!map.has(key)) {
+            map.set(key, it);
+          }
+        }
+      }
+
+      const merged = Array.from(map.values()).sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+      saveVocabularies(merged);
+
+      return NextResponse.json({
+        success: true,
+        count: merged.length,
+        message: 'Đã đồng bộ từ vựng thành công!',
+      });
+    }
+
     const email = (body.email || body.userEmail || '').trim().toLowerCase();
     const word = (body.word || '').trim();
     const meaning = (body.meaning || body.short_mean || '').trim();
@@ -77,13 +131,6 @@ export async function POST(request: NextRequest) {
     const animeTitle = (body.animeTitle || 'Anime Song Ngữ').trim();
     const animeSlug = (body.animeSlug || '').trim();
     const episodeNumber = Number(body.episodeNumber) || 1;
-
-    if (!email) {
-      return NextResponse.json(
-        { error: 'Vui lòng đăng nhập để lưu từ vựng vào Sổ tay cá nhân!' },
-        { status: 401 }
-      );
-    }
 
     if (!word) {
       return NextResponse.json(
@@ -117,7 +164,7 @@ export async function POST(request: NextRequest) {
 
     const newItem: SavedVocabularyItem = {
       id: `voc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      userEmail: email,
+      userEmail: email || 'local_user@chrome',
       word,
       meaning: meaning || 'Đang cập nhật nghĩa...',
       ipa,
@@ -155,17 +202,16 @@ export async function DELETE(request: NextRequest) {
     const word = searchParams.get('word');
     const email = (searchParams.get('email') || '').trim().toLowerCase();
 
-    if (!email || (!id && !word)) {
+    if (!id && !word) {
       return NextResponse.json(
-        { error: 'Email và ID hoặc Từ vựng là bắt buộc.' },
+        { error: 'ID hoặc Từ vựng là bắt buộc để xóa.' },
         { status: 400 }
       );
     }
 
     let allVocabs = getVocabularies();
-    const initialLen = allVocabs.length;
     allVocabs = allVocabs.filter((v) => {
-      if ((v.userEmail || '').toLowerCase() !== email) return true;
+      if (email && (v.userEmail || '').toLowerCase() !== email) return true;
       if (id && v.id === id) return false;
       if (word && v.word.toLowerCase() === word.toLowerCase().trim()) return false;
       return true;

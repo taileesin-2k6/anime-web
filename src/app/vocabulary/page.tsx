@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import AuthModal from '@/components/AuthModal';
 import { DefinitionItem, WordInflection } from '@/lib/pipelineDict';
+import { getLocalVocabularies, removeLocalVocabulary, syncLocalWithRemote } from '@/lib/vocabularyStorage';
 
 interface SavedVocabularyItem {
   id: string;
@@ -90,33 +91,58 @@ export default function VocabularyPage() {
   useEffect(() => {
     syncUser();
 
+    // 1. Nạp ngay từ localStorage tức thì (0ms latency, không sợ mất từ)
+    const initialLocal = getLocalVocabularies();
+    if (initialLocal.length > 0) {
+      setVocabularies(initialLocal);
+      setLoading(false);
+    }
+
     const handleAuthChange = () => {
       syncUser();
     };
 
+    const handleVocabChange = () => {
+      const updated = getLocalVocabularies(currentUser?.email);
+      setVocabularies(updated);
+    };
+
     window.addEventListener('auth-changed', handleAuthChange);
+    window.addEventListener('vocabulary-changed', handleVocabChange);
     return () => {
       window.removeEventListener('auth-changed', handleAuthChange);
+      window.removeEventListener('vocabulary-changed', handleVocabChange);
     };
   }, []);
 
-  // Fetch user vocabularies when currentUser changes
+  // Fetch / Sync user vocabularies when currentUser changes or on mount
   useEffect(() => {
-    if (!currentUser?.email) {
-      setVocabularies([]);
+    const email = currentUser?.email || '';
+    const local = getLocalVocabularies(email);
+    if (local.length > 0) {
+      setVocabularies(local);
       setLoading(false);
-      return;
     }
 
-    setLoading(true);
-    fetch(`/api/vocabulary?email=${encodeURIComponent(currentUser.email)}`)
+    const emailQuery = email ? `?email=${encodeURIComponent(email)}` : '?email=all';
+    fetch(`/api/vocabulary${emailQuery}`)
       .then((res) => res.json())
       .then((data) => {
         if (data.vocabularies && Array.isArray(data.vocabularies)) {
-          setVocabularies(data.vocabularies);
+          const merged = syncLocalWithRemote(data.vocabularies, email);
+          setVocabularies(merged);
+
+          // Nếu client có từ mới chưa lưu lên server, batch sync lên server
+          if (merged.length > data.vocabularies.length) {
+            fetch('/api/vocabulary', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ sync: true, items: merged }),
+            }).catch(() => {});
+          }
         }
       })
-      .catch((err) => console.error('Failed to load vocabularies:', err))
+      .catch((err) => console.warn('Failed to load remote vocabularies:', err))
       .finally(() => setLoading(false));
   }, [currentUser]);
 
@@ -201,22 +227,23 @@ export default function VocabularyPage() {
     setRevealedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  // Delete word from notebook
+  // Delete word from notebook (Local first + remote sync)
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!currentUser?.email) return;
     if (!confirm('Bạn có chắc chắn muốn xoá từ này khỏi sổ tay?')) return;
 
     setDeletingId(id);
     try {
-      const res = await fetch(
-        `/api/vocabulary?id=${encodeURIComponent(id)}&email=${encodeURIComponent(currentUser.email)}`,
-        { method: 'DELETE' }
-      );
-      const data = await res.json();
-      if (data.success) {
-        setVocabularies((prev) => prev.filter((item) => item.id !== id));
-      }
+      const email = currentUser?.email || '';
+      // 1. Xóa tức thì khỏi localStorage
+      const updated = removeLocalVocabulary(id, email);
+      setVocabularies(updated);
+
+      // 2. Đồng bộ ngầm việc xóa lên server
+      const emailParam = email ? `&email=${encodeURIComponent(email)}` : '';
+      fetch(`/api/vocabulary?id=${encodeURIComponent(id)}${emailParam}`, {
+        method: 'DELETE',
+      }).catch(() => {});
     } catch (err) {
       console.error('Delete error:', err);
     } finally {
@@ -284,31 +311,38 @@ export default function VocabularyPage() {
                 </div>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => setAuthModalOpen(true)}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-rose-600 to-purple-600 hover:from-rose-500 hover:to-purple-500 shadow-lg shadow-rose-600/20 active:scale-95 transition-all self-start md:self-auto cursor-pointer"
-              >
-                <LogIn className="w-4 h-4" />
-                <span>Đăng Nhập Để Xem Sổ Tay</span>
-              </button>
+              <div className="flex items-center gap-2.5 self-start md:self-auto flex-wrap">
+                {vocabularies.length > 0 && (
+                  <span className="text-xs text-amber-300 bg-amber-950/60 border border-amber-800/50 px-3 py-1.5 rounded-xl font-medium">
+                    {vocabularies.length} từ vựng (Trình duyệt này)
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(true)}
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-rose-600 to-purple-600 hover:from-rose-500 hover:to-purple-500 shadow-lg shadow-rose-600/20 active:scale-95 transition-all cursor-pointer"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>Đăng Nhập Đồng Bộ</span>
+                </button>
+              </div>
             )}
           </div>
         </div>
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
-        {/* Not Logged In State */}
-        {!currentUser && (
+        {/* Not Logged In and NO saved words */}
+        {!currentUser && vocabularies.length === 0 && !loading && (
           <div className="text-center py-16 px-4 bg-gray-900/40 border border-gray-800 rounded-3xl max-w-xl mx-auto mt-6 shadow-2xl">
             <div className="w-16 h-16 rounded-3xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center mx-auto mb-4 text-amber-400">
               <BookOpen className="w-8 h-8" />
             </div>
             <h2 className="text-lg sm:text-xl font-bold text-white mb-2">
-              Bạn chưa đăng nhập
+              Sổ tay từ vựng của bạn
             </h2>
             <p className="text-xs sm:text-sm text-gray-400 mb-6 max-w-md mx-auto leading-relaxed">
-              Mỗi tài khoản Gmail chỉ đăng ký 1 tài khoản trên AniStore. Hãy đăng nhập để lưu từ vựng, tra cứu ngữ cảnh câu và ôn tập mọi lúc mọi nơi!
+              Khi xem anime, hãy nhấp vào bất kỳ từ vựng nào trên phụ đề Engsub và bấm dấu (+) để lưu vào đây nhé!
             </p>
             <button
               onClick={() => setAuthModalOpen(true)}
@@ -320,8 +354,34 @@ export default function VocabularyPage() {
           </div>
         )}
 
-        {/* Logged In Content */}
-        {currentUser && (
+        {/* Guest Banner when words exist locally */}
+        {!currentUser && vocabularies.length > 0 && (
+          <div className="mb-6 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-amber-500/20 flex items-center justify-center text-amber-400 shrink-0">
+                <BookOpen className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs sm:text-sm font-semibold text-gray-200">
+                  Đang lưu {vocabularies.length} từ vựng an toàn trên trình duyệt này
+                </div>
+                <div className="text-[11px] text-gray-400">
+                  Đăng nhập để tự động sao lưu lên đám mây và mở trên các thiết bị khác.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="self-start sm:self-auto px-4 py-1.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-rose-600 to-purple-600 hover:from-rose-500 hover:to-purple-500 shrink-0 transition-transform active:scale-95 cursor-pointer"
+            >
+              Đăng Nhập Ngay
+            </button>
+          </div>
+        )}
+
+        {/* Content (Render when logged in OR when saved words exist in localStorage) */}
+        {(currentUser || vocabularies.length > 0) && (
           <>
             {/* Search and Filters */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mb-6">

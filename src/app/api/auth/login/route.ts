@@ -1,20 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
+import staticUsers from '../../../../../data/users.json';
 
 export const dynamic = 'force-dynamic';
 
-const USERS_FILE = path.join(process.cwd(), 'data/users.json');
+let memoizedUsers: any[] = (staticUsers || []) as any[];
+
+function isEdgeRuntime(): boolean {
+  return Boolean(
+    typeof (globalThis as any).WebSocketPair !== 'undefined' ||
+    (typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers') ||
+    process.env.CF_PAGES ||
+    process.env.CLOUDFLARE ||
+    process.env.VERCEL
+  );
+}
 
 function getUsers(): any[] {
-  try {
-    if (fs.existsSync(USERS_FILE)) {
-      return JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
-    }
-  } catch (e) {
-    console.error('Error reading users.json:', e);
+  if (memoizedUsers && Array.isArray(memoizedUsers) && memoizedUsers.length > 0) {
+    return memoizedUsers;
   }
-  return [];
+  memoizedUsers = (staticUsers || []) as any[];
+  return memoizedUsers;
 }
 
 export async function POST(request: NextRequest) {

@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Volume2, Plus, Check, X, BookOpen, Sparkles, Tag, ArrowRight, CheckCircle2, Search, ArrowUpRight } from 'lucide-react';
 import { SubtitleToken, DefinitionItem, WordInflection, SearchSuggestionItem } from '@/lib/pipelineDict';
+import { getLocalVocabularies, saveLocalVocabulary, removeLocalVocabulary, syncLocalWithRemote } from '@/lib/vocabularyStorage';
 import AuthModal from './AuthModal';
 
 export interface DictWordData {
@@ -126,7 +127,7 @@ export default function VideoSubtitleOverlay({
     return () => window.removeEventListener('resize', handleCheck);
   }, []);
 
-  // Sync user saved vocabulary list
+  // Sync user saved vocabulary list (Local-First: instant 0ms, edge-resilient)
   const syncSavedWords = () => {
     let user: { email?: string } | null = null;
     try {
@@ -134,28 +135,41 @@ export default function VideoSubtitleOverlay({
       if (saved) user = JSON.parse(saved);
     } catch {}
 
-    if (user?.email) {
-      fetch(`/api/vocabulary?email=${encodeURIComponent(user.email)}`)
+    // 1. Nạp ngay từ localStorage tức thì
+    const localList = getLocalVocabularies(user?.email);
+    const initialSet = new Set<string>(
+      localList.map((v) => (v.word || '').toLowerCase().trim())
+    );
+    setSavedWordsSet(initialSet);
+
+    // 2. Đồng bộ ngầm với server nếu có mạng
+    const emailToQuery = user?.email || '';
+    if (emailToQuery) {
+      fetch(`/api/vocabulary?email=${encodeURIComponent(emailToQuery)}`)
         .then((res) => res.json())
         .then((data) => {
           if (data.vocabularies && Array.isArray(data.vocabularies)) {
+            const merged = syncLocalWithRemote(data.vocabularies, user?.email);
             const set = new Set<string>(
-              data.vocabularies.map((v: any) => (v.word || '').toLowerCase().trim())
+              merged.map((v: any) => (v.word || '').toLowerCase().trim())
             );
             setSavedWordsSet(set);
           }
         })
-        .catch((e) => console.error(e));
-    } else {
-      setSavedWordsSet(new Set());
+        .catch((e) => console.warn('Background sync note:', e));
     }
   };
 
   useEffect(() => {
     syncSavedWords();
     const handleAuth = () => syncSavedWords();
+    const handleVocab = () => syncSavedWords();
     window.addEventListener('auth-changed', handleAuth);
-    return () => window.removeEventListener('auth-changed', handleAuth);
+    window.addEventListener('vocabulary-changed', handleVocab);
+    return () => {
+      window.removeEventListener('auth-changed', handleAuth);
+      window.removeEventListener('vocabulary-changed', handleVocab);
+    };
   }, []);
 
   // Fetch subtitle cues when episode changes (fast direct static CDN asset first, API fallback)
@@ -408,75 +422,71 @@ export default function VideoSubtitleOverlay({
     if (!wordToSave) return;
     const wordKey = wordToSave.toLowerCase();
 
-    // 1. Check if user is logged in
+    // 1. Check logged in user or use local device profile
     let user: { id?: string; name: string; email: string } | null = null;
     try {
       const savedUser = localStorage.getItem('ani_user');
       if (savedUser) user = JSON.parse(savedUser);
     } catch {}
 
-    if (!user || !user.email) {
-      // Require login: Open Auth Modal
-      setAuthModalOpen(true);
-      return;
-    }
+    const userEmail = user?.email || 'local_user@chrome';
 
     // 2. If already saved -> UNSAVE (Bỏ lưu khỏi sổ từ)
     if (isSaved) {
-      try {
-        const res = await fetch(
-          `/api/vocabulary?word=${encodeURIComponent(wordToSave)}&email=${encodeURIComponent(user.email)}`,
-          { method: 'DELETE' }
-        );
-        const data = await res.json();
-        if (data.success) {
-          setIsSaved(false);
-          setSavedWordsSet((prev) => {
-            const next = new Set(prev);
-            next.delete(wordKey);
-            return next;
-          });
-          setSaveToast(`Đã bỏ lưu "${wordToSave}" khỏi Sổ tay từ vựng!`);
-          setTimeout(() => setSaveToast(null), 2500);
-        }
-      } catch (e) {
-        console.error('Failed to unsave vocabulary:', e);
-      }
+      removeLocalVocabulary(wordToSave, userEmail);
+      setIsSaved(false);
+      setSavedWordsSet((prev) => {
+        const next = new Set(prev);
+        next.delete(wordKey);
+        return next;
+      });
+      setSaveToast(`Đã bỏ lưu "${wordToSave}" khỏi Sổ tay từ vựng!`);
+      setTimeout(() => setSaveToast(null), 2500);
+
+      // Server background sync
+      fetch(
+        `/api/vocabulary?word=${encodeURIComponent(wordToSave)}&email=${encodeURIComponent(userEmail)}`,
+        { method: 'DELETE' }
+      ).catch(() => {});
       return;
     }
 
-    // 3. Not saved yet -> SAVE (Lưu vào sổ từ)
-    try {
-      const res = await fetch('/api/vocabulary', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: user.email,
-          word: wordToSave,
-          meaning: popoverData?.short_mean || popoverData?.full_mean || '',
-          ipa: popoverData?.ipa || '',
-          pos: popoverData?.pos || '',
-          phraseType: popoverData?.phrase_type || 'single',
-          contextSentence: activeCueEn?.text || '',
-          animeTitle: animeTitle || 'Futsutsuka na Akujo dewa Gozaimasu ga',
-          animeSlug: animeSlug,
-          episodeNumber: episodeNumber,
-        }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setIsSaved(true);
-        setSavedWordsSet((prev) => {
-          const next = new Set(prev);
-          next.add(wordKey);
-          return next;
-        });
-        setSaveToast(`Đã lưu "${wordToSave}" vào Sổ tay từ vựng!`);
-        setTimeout(() => setSaveToast(null), 2500);
-      }
-    } catch (e) {
-      console.error('Failed to save vocabulary:', e);
-    }
+    // 3. Not saved yet -> SAVE (Lưu tức thì vào localStorage)
+    const meaningText = popoverData?.short_mean || popoverData?.full_mean || '';
+    const newVocabItem: any = {
+      id: `voc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      userEmail: userEmail,
+      word: wordToSave,
+      meaning: meaningText || 'Đang cập nhật nghĩa...',
+      ipa: popoverData?.ipa || '',
+      pos: popoverData?.pos || '',
+      phraseType: popoverData?.phrase_type || 'single',
+      contextSentence: activeCueEn?.text || '',
+      animeTitle: animeTitle || 'Anime Song Ngữ',
+      animeSlug: animeSlug,
+      episodeNumber: episodeNumber,
+      createdAt: new Date().toISOString(),
+    };
+
+    saveLocalVocabulary(newVocabItem, userEmail);
+    setIsSaved(true);
+    setSavedWordsSet((prev) => {
+      const next = new Set(prev);
+      next.add(wordKey);
+      return next;
+    });
+    setSaveToast(`Đã lưu "${wordToSave}" vào Sổ tay từ vựng!`);
+    setTimeout(() => setSaveToast(null), 2500);
+
+    // Sync to server in background
+    fetch('/api/vocabulary', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...newVocabItem,
+        email: userEmail,
+      }),
+    }).catch((e) => console.warn('Background sync note:', e));
   };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
