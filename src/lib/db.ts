@@ -1,62 +1,47 @@
-import fs from 'fs';
-import path from 'path';
 import { Anime } from './types';
 import staticAnimeList from '../../data/anime.json';
 
-const dataDir = path.join(process.cwd(), 'data');
-const dbFilePath = path.join(dataDir, 'anime.json');
+// In all runtimes (Cloudflare Workers, Edge, Serverless, Node.js),
+// statically bundle the complete anime dataset directly into memory.
+let memoizedAnimeList: Anime[] = (staticAnimeList || []) as unknown as Anime[];
 
-const isProduction = process.env.NODE_ENV === 'production' || Boolean(process.env.CF_PAGES || process.env.CLOUDFLARE);
-let memoizedAnimeList: Anime[] | null = null;
-
-function ensureDbFile(): void {
-  if (isProduction) return;
-  try {
-    if (typeof fs !== 'undefined' && fs.existsSync) {
-      if (!fs.existsSync(dataDir)) {
-        fs.mkdirSync(dataDir, { recursive: true });
-      }
-      if (!fs.existsSync(dbFilePath)) {
-        fs.writeFileSync(dbFilePath, JSON.stringify(staticAnimeList || [], null, 2), 'utf-8');
-      }
-    }
-  } catch (e) {
-    // Read-only filesystem or edge worker isolate
-  }
+function isEdgeRuntime(): boolean {
+  return Boolean(
+    typeof (globalThis as any).WebSocketPair !== 'undefined' ||
+    (typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers') ||
+    process.env.CF_PAGES ||
+    process.env.CLOUDFLARE ||
+    process.env.VERCEL ||
+    process.env.NODE_ENV === 'production'
+  );
 }
 
 export function getAllAnime(): Anime[] {
-  if (memoizedAnimeList) return memoizedAnimeList;
-
-  // In production / Cloudflare Workers, avoid touching the filesystem polyfill completely
-  if (isProduction) {
-    memoizedAnimeList = (staticAnimeList || []) as unknown as Anime[];
+  if (memoizedAnimeList && Array.isArray(memoizedAnimeList) && memoizedAnimeList.length > 0) {
     return memoizedAnimeList;
   }
 
-  try {
-    if (typeof fs !== 'undefined' && fs.existsSync && fs.existsSync(dbFilePath)) {
-      const raw = fs.readFileSync(dbFilePath, 'utf-8');
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        memoizedAnimeList = parsed as Anime[];
-        return memoizedAnimeList;
-      }
-    }
-  } catch (error) {
-    // Fallback to static
-  }
-
+  // Fallback to static bundle if somehow memoized is empty
   memoizedAnimeList = (staticAnimeList || []) as unknown as Anime[];
   return memoizedAnimeList;
 }
 
 export function saveAllAnime(animes: Anime[]): void {
   memoizedAnimeList = animes;
-  if (isProduction) return;
+
+  // Never attempt filesystem write in edge/worker production environments
+  if (isEdgeRuntime()) return;
+
   try {
-    ensureDbFile();
-    if (typeof fs !== 'undefined' && fs.writeFileSync) {
+    if (typeof process !== 'undefined' && process.cwd) {
+      const fs = require('fs');
+      const path = require('path');
+      const dataDir = path.join(process.cwd(), 'data');
+      const dbFilePath = path.join(dataDir, 'anime.json');
+
+      if (!fs.existsSync(dataDir)) {
+        fs.mkdirSync(dataDir, { recursive: true });
+      }
       fs.writeFileSync(dbFilePath, JSON.stringify(animes, null, 2), 'utf-8');
     }
   } catch (e) {
@@ -112,3 +97,4 @@ export function deleteAnime(id: string): boolean {
   saveAllAnime(filtered);
   return true;
 }
+

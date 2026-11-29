@@ -391,17 +391,23 @@ export default function VideoPlayer({
       return;
     }
 
-    // Auto-retry transient network stalls (code 2) with gentle exponential backoff
-    if (retryCountRef.current < 2) {
+    // Auto-retry transient network stalls with exponential backoff & proper video.load()
+    if (retryCountRef.current < 4) {
       retryCountRef.current += 1;
-      const delayMs = retryCountRef.current * 1500;
-      console.warn(`[VideoPlayer] Auto-recovering stream in ${delayMs}ms (attempt ${retryCountRef.current}/2)...`);
+      const delayMs = retryCountRef.current * 1200;
+      console.warn(`[VideoPlayer] Auto-recovering stream in ${delayMs}ms (attempt ${retryCountRef.current}/4)...`);
       if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current);
       retryTimeoutRef.current = setTimeout(() => {
         if (videoRef.current) {
-          const savedTime = currentTimeRef.current || 0;
-          videoRef.current.currentTime = savedTime;
-          videoRef.current.play().catch(() => {});
+          const savedTime = currentTimeRef.current || currentTime || 0;
+          const onCanPlayResume = () => {
+            if (videoRef.current) {
+              videoRef.current.currentTime = savedTime;
+              videoRef.current.play().catch(() => {});
+            }
+          };
+          videoRef.current.addEventListener('canplay', onCanPlayResume, { once: true });
+          videoRef.current.load();
         }
       }, delayMs);
       return;
@@ -572,8 +578,14 @@ export default function VideoPlayer({
                       setHasError(false);
                       if (videoRef.current) {
                         const savedTime = currentTimeRef.current || currentTime || 0;
-                        videoRef.current.currentTime = savedTime;
-                        videoRef.current.play().catch(() => {});
+                        const onCanPlayResume = () => {
+                          if (videoRef.current) {
+                            videoRef.current.currentTime = savedTime;
+                            videoRef.current.play().catch(() => {});
+                          }
+                        };
+                        videoRef.current.addEventListener('canplay', onCanPlayResume, { once: true });
+                        videoRef.current.load();
                       }
                     }}
                     className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-lg shadow-rose-600/30 active:scale-95 transition-all"

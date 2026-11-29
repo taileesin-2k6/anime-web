@@ -10,6 +10,7 @@ export const maxDuration = 60;
 const RCLONE_HTTP_URL = 'http://127.0.0.1:8088';
 const fileSizeCache = new Map<string, string>();
 const directCdnCooldownMap = new Map<string, number>();
+const shortcutTargetCache = new Map<string, string>();
 
 function isDirectCdnAvailable(driveId: string): boolean {
   const cooldownUntil = directCdnCooldownMap.get(driveId);
@@ -424,7 +425,7 @@ export async function GET(request: NextRequest) {
           const accessToken = await getValidAccessToken();
           if (!accessToken) continue;
 
-          let targetDownloadId = driveId;
+          let targetDownloadId = shortcutTargetCache.get(driveId) || driveId;
           let driveApiUrl = `https://www.googleapis.com/drive/v3/files/${targetDownloadId}?alt=media&supportsAllDrives=true`;
           const apiHeaders: Record<string, string> = {
             Authorization: `Bearer ${accessToken}`,
@@ -445,7 +446,7 @@ export async function GET(request: NextRequest) {
           });
           clearTimeout(timeout);
 
-          // If 403 because file is a Google Drive shortcut, automatically resolve targetId!
+          // If 403 because file is a Google Drive shortcut, automatically resolve and cache targetId!
           if (apiRes.status === 403) {
             try {
               const errClone = await apiRes.clone().json().catch(() => null);
@@ -458,6 +459,7 @@ export async function GET(request: NextRequest) {
                   const meta = await metaRes.json();
                   const realTarget = meta?.shortcutDetails?.targetId;
                   if (realTarget && realTarget !== driveId) {
+                    shortcutTargetCache.set(driveId, realTarget);
                     targetDownloadId = realTarget;
                     driveApiUrl = `https://www.googleapis.com/drive/v3/files/${targetDownloadId}?alt=media&supportsAllDrives=true`;
                     apiRes = await fetch(driveApiUrl, {
