@@ -498,10 +498,21 @@
         "filename": "blue_ep07_bilingual.mp4",
         "gdriveId": "1eDs2FaksLHYCRxKSHoD1YSRgzrRdG8ii",
         "backupId": "16FZrbqyEI4h3YodKUe1ph77qCuDqNExv"
+      },
+      {
+        "id": "ep-8-bilingual",
+        "episodeNumber": 8,
+        "title": "Tập 8 : January 4th",
+        "videoUrl": "https://drive.google.com/open?id=1B32Ph5i5AIaHsghgAF5Er7cbYGo-p821",
+        "duration": "30:48",
+        "createdAt": "2026-11-29T15:28:56.331118Z",
+        "filename": "blue_ep08_bilingual.mp4",
+        "gdriveId": "1B32Ph5i5AIaHsghgAF5Er7cbYGo-p821",
+        "backupId": "1E0ZX9488EryGSV4fXyL6hjsUq39_xfDV"
       }
     ],
     "createdAt": "2026-10-04T13:27:21.144458Z",
-    "updatedAt": "2026-11-23T02:46:24.000107Z"
+    "updatedAt": "2026-11-29T15:28:56.331132Z"
   },
   {
     "id": "chitose-kun-wa-ramune-bin-no-naka",
