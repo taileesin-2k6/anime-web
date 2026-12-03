@@ -22,7 +22,7 @@ flowchart TD
 
     subgraph Dual_Cloud_Storage["2. Lưu Trữ Kép Đám Mây (Dual Google Drive 5TB)"]
         direction TB
-        E -->|"rclone copy (Google OAuth)"| G["Drive 1 (Primary - 2009)<br/>Thư mục: anime-vietsub<br/>(Chứa video MP4 gốc 1080p)"]
+        E -->|"rclone copy (Google OAuth)"| G["Drive 1 (Primary - lethanhtaicute)<br/>Thư mục: anime-vietsub<br/>(Chứa video MP4 gốc 1080p)"]
         G -.->|"Service Account tạo Shortcut (0 MB)"| H["Drive 2 (Backup Mirror - 2006)<br/>Thư mục: anime-web<br/>(Lối tắt dự phòng tức thời)"]
     end
 
@@ -67,9 +67,9 @@ flowchart TD
 
 | Thuộc tính | Tài khoản Chính (Primary) | Tài khoản Dự Phòng (Backup Mirror) |
 | :--- | :--- | :--- |
-| **Email** | `lethanhtaicute2009@gmail.com` | `lethanhtaicute2006@gmail.com` |
+| **Email** | `lethanhtaicute@gmail.com` | `lethanhtaicute2006@gmail.com` |
 | **Tên Thư Mục** | `anime-vietsub` | `anime-web` |
-| **Folder ID** | `1prgO-NQHj-PYzkhX3HAEC3d5NXZuPtVl` | `1vTU_kEXo6AfLeq59hixKb_oZCt0msNL9` |
+| **Folder ID** | `19QRZsgq6PtsScLvKR-5vlthDMW4Dhe1C` | `1vTU_kEXo6AfLeq59hixKb_oZCt0msNL9` |
 | **Loại Dữ Liệu** | File nhị phân video gốc MP4 (~350–700 MB) | Google Drive Shortcut (`application/vnd.google-apps.shortcut`) |
 | **Dung lượng tiêu hao** | Tiêu hao đúng dung lượng file | **0 MB** (hoàn toàn miễn phí dung lượng) |
 | **Cơ chế tải lên** | Upload qua `rclone` (Google OAuth cá nhân) | Service Account tự động tạo shortcut qua API |
@@ -82,7 +82,7 @@ flowchart TD
 > Khi một Service Account tải một file lên một thư mục Google Drive cá nhân (`@gmail.com`), Google Drive tính dung lượng file đó vào **người tạo file (Service Account)** chứ không tính vào người sở hữu thư mục. Do đó Google API sẽ trả về lỗi `403 Forbidden: Service Accounts do not have storage quota`.
 
 **Vậy giải pháp giải quyết triệt để là gì?**
-1. **Lượt Upload Video Master (từ Laptop lên Primary Drive):** Bắt buộc phải dùng tài khoản người dùng cá nhân thông qua `rclone` (`lethanhtaicute2009@gmail.com`). Khi đó, file MP4 được sở hữu bởi tài khoản cá nhân có dung lượng lớn.
+1. **Lượt Upload Video Master (từ Laptop lên Primary Drive):** Bắt buộc phải dùng tài khoản người dùng cá nhân thông qua `rclone` (`lethanhtaicute@gmail.com`). Khi đó, file MP4 được sở hữu bởi tài khoản cá nhân có dung lượng lớn.
 2. **Lượt Tạo Bản Dự Phòng (từ Primary sang Backup Mirror):** Vì Shortcut có dung lượng bằng `0 bytes`, Service Account (`anime-bot@arcane-pillar-511609-g2.iam.gserviceaccount.com`) có quyền **Editor** trong thư mục `anime-web` của `2006` nên nó tự động tạo Shortcut trong tích tắc mà **không tốn 1 byte quota nào và không cần bất kỳ sự can thiệp nào của người dùng**.
 3. **Lượt Phát Phim 24/7 (từ Drive về Web):** Service Account có quyền đọc (`canDownload: true`) trên cả 2 thư mục. Nó tự tạo chữ ký **RSA-SHA256 JWT** với hạn dùng vĩnh viễn đến năm 10.000 để stream video trực tiếp về Cloudflare mà không bao giờ hết hạn.
 
@@ -124,7 +124,7 @@ Trong `src/lib/gdrive-auth.ts`, Service Account Key được nhúng thẳng dư�
 
 ### 4.3. Cơ chế Tự động Chuyển hướng Dự phòng (Failover Engine)
 - Khi gọi `/api/stream?id={primaryId}&backupId={backupId}`:
-  1. Request thử stream từ `primaryId` (Tài khoản 2009).
+  1. Request thử stream từ `primaryId` (Tài khoản `lethanhtaicute@gmail.com`).
   2. Nếu Google Drive trả về mã lỗi `403` (Quota exceeded), `404` hoặc timeout sau 3 giây:
   3. Hệ thống lập tức chuyển hướng không giật lag sang `backupId` (Tài khoản 2006).
   4. Người xem video hoàn toàn không nhận thấy bất kỳ sự gián đoạn nào.
@@ -189,8 +189,8 @@ Hệ thống sẽ tự động:
 
 ### Bước 2: Tải lên Google Drive
 ```bash
-# Upload bản master 1080p vào Google Drive chính (2009)
-rclone copy public/videos/{filename}.mp4 gdrive:anime-vietsub/ -P
+# Upload bản master 1080p vào Google Drive chính (lethanhtaicute@gmail.com)
+rclone copy public/videos/{filename}.mp4 gdrive,root_folder_id=19QRZsgq6PtsScLvKR-5vlthDMW4Dhe1C: -P
 
 # Đồng bộ Shortcut sang Drive dự phòng (2006) và ghi nhận ID vào metadata
 node /home/taileesin123/.gemini/config/skills/ep-anime-web/scripts/dual_drive_sync.js \
@@ -232,5 +232,5 @@ Trong vòng 30–60 giây, mạng lưới Cloudflare Workers toàn cầu sẽ t�
   - Systemd Service: `anime-web.service`
   - Rclone HTTP Service: `rclone-stream.service` (Port 8088)
 - **Thư Mục Lưu Trữ Dual Drive:**
-  - Primary (2009): `anime-vietsub` (`1prgO-NQHj-PYzkhX3HAEC3d5NXZuPtVl`)
+  - Primary (`lethanhtaicute@gmail.com`): `anime-vietsub` (`19QRZsgq6PtsScLvKR-5vlthDMW4Dhe1C`)
   - Backup Mirror (2006): `anime-web` (`1vTU_kEXo6AfLeq59hixKb_oZCt0msNL9`)

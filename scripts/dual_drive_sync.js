@@ -1,6 +1,6 @@
 /**
  * Dual Google Drive Sync & Mirror Tool
- * Primary: lethanhtaicute2009@gmail.com (Folder: anime-vietsub, ID: 1prgO-NQHj-PYzkhX3HAEC3d5NXZuPtVl)
+ * Primary: lethanhtaicute@gmail.com (Folder: anime-vietsub, ID: 19QRZsgq6PtsScLvKR-5vlthDMW4Dhe1C)
  * Backup Mirror: lethanhtaicute2006@gmail.com (Folder: anime-web, ID: 1vTU_kEXo6AfLeq59hixKb_oZCt0msNL9)
  */
 
@@ -12,7 +12,7 @@ const SA_PATH = path.join(process.env.HOME || '', '.config', 'rclone', 'service-
 const ANIME_JSON_PATH = path.join(__dirname, '..', 'data', 'anime.json');
 const PUBLIC_ANIME_JSON_PATH = path.join(__dirname, '..', 'public', 'anime.json');
 
-const PRIMARY_FOLDER_ID = '1prgO-NQHj-PYzkhX3HAEC3d5NXZuPtVl'; // anime-vietsub (2009)
+const PRIMARY_FOLDER_ID = '19QRZsgq6PtsScLvKR-5vlthDMW4Dhe1C'; // anime-vietsub (lethanhtaicute@gmail.com)
 const BACKUP_FOLDER_ID = '1vTU_kEXo6AfLeq59hixKb_oZCt0msNL9';  // anime-web (2006)
 
 function getServiceAccount() {
@@ -53,7 +53,7 @@ async function getAccessToken() {
 
 async function findFileByName(token, folderId, filename) {
   const safeName = filename.replace(/'/g, "\\'");
-  const url = `https://www.googleapis.com/drive/v3/files?q='${folderId}'+in+parents+and+name='${safeName}'+and+trashed=false&fields=files(id,name,mimeType)&pageSize=5&supportsAllDrives=true`;
+  const url = `https://www.googleapis.com/drive/v3/files?q='${folderId}'+in+parents+and+name='${safeName}'+and+trashed=false&fields=files(id,name,mimeType,shortcutDetails)&pageSize=5&supportsAllDrives=true`;
   const res = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -87,21 +87,39 @@ async function createShortcut(token, targetFileId, filename, targetFolderId) {
   return data.id;
 }
 
-function getUserOAuthToken() {
+async function getUserOAuthToken() {
   try {
     const rcloneConf = fs.readFileSync(path.join(process.env.HOME || '', '.config', 'rclone', 'rclone.conf'), 'utf-8');
     const tokenMatch = rcloneConf.match(/token\s*=\s*(\{.*?\})/);
+    const cidMatch = rcloneConf.match(/client_id\s*=\s*(\S+)/);
+    const csMatch = rcloneConf.match(/client_secret\s*=\s*(\S+)/);
     if (tokenMatch) {
       const parsed = JSON.parse(tokenMatch[1]);
+      if (parsed.refresh_token && cidMatch && csMatch) {
+        const res = await fetch('https://oauth2.googleapis.com/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            client_id: cidMatch[1],
+            client_secret: csMatch[1],
+            refresh_token: parsed.refresh_token,
+            grant_type: 'refresh_token',
+          }).toString(),
+        });
+        if (res.ok) {
+          const refreshed = await res.json();
+          if (refreshed.access_token) return refreshed.access_token;
+        }
+      }
       return parsed.access_token;
     }
   } catch (e) {}
   return null;
 }
 
-async function makeFilePublic(fileId) {
-  const userToken = getUserOAuthToken();
-  const tokensToTry = [userToken].filter(Boolean);
+async function makeFilePublic(fileId, saToken = null) {
+  const userToken = await getUserOAuthToken();
+  const tokensToTry = [userToken, saToken].filter(Boolean);
   
   for (const t of tokensToTry) {
     try {
@@ -139,14 +157,21 @@ async function syncDualDrive(filename, animeSlug, epNum) {
   const primaryId = primaryFile.id;
 
   // Make primary file public for direct UploadServer CDN streaming
-  await makeFilePublic(primaryId);
+  await makeFilePublic(primaryId, token);
 
-  // 2. Check or create backup shortcut
+  // 2. Check or create/update backup shortcut
   let backupFile = await findFileByName(token, BACKUP_FOLDER_ID, filename);
   let backupId;
-  if (backupFile) {
+  if (backupFile && backupFile.shortcutDetails && backupFile.shortcutDetails.targetId === primaryId) {
     backupId = backupFile.id;
   } else {
+    if (backupFile) {
+      // Remove stale shortcut pointing to old account
+      await fetch(`https://www.googleapis.com/drive/v3/files/${backupFile.id}?supportsAllDrives=true`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
     backupId = await createShortcut(token, primaryId, filename, BACKUP_FOLDER_ID);
   }
 
