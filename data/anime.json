@@ -261,10 +261,21 @@
         "filename": "the_ep09_bilingual.mp4",
         "gdriveId": "1GqMxIMyIP6lbyuWhH4_W2Fenz7-OvBME",
         "backupId": "1HUDDghhFzewVxE9n6fPxQy5Eieq-_XbK"
+      },
+      {
+        "id": "ep-10-bilingual",
+        "episodeNumber": 10,
+        "title": "Tập 10 : The Western Capital",
+        "videoUrl": "https://drive.google.com/open?id=1zkbHKY7ymsnPDgZwIRKLN2SWSWwo7ley",
+        "duration": "39:13",
+        "createdAt": "2026-12-05T04:01:18.509677Z",
+        "filename": "the_ep10_bilingual.mp4",
+        "gdriveId": "1zkbHKY7ymsnPDgZwIRKLN2SWSWwo7ley",
+        "backupId": "1s2dX5m-46sbgpxMZoB30Wlvx2PpHgeoT"
       }
     ],
     "createdAt": "2026-10-02T19:24:44.055089Z",
-    "updatedAt": "2026-11-28T09:04:13.783563Z"
+    "updatedAt": "2026-12-05T04:01:18.509714Z"
   },
   {
     "id": "tokyo-revengers-santen-sensou-hen",
