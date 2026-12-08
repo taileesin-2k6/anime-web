@@ -1,6 +1,6 @@
 /**
  * Dual Google Drive Sync & Mirror Tool
- * Primary: lethanhtaicute@gmail.com (Folder: anime-vietsub, ID: 19QRZsgq6PtsScLvKR-5vlthDMW4Dhe1C)
+ * Primary: hanhtinh999@gmail.com (Folder: anime-vietsub, ID: 1RmGftWPwWGBOTG5p-qJhgP5EJSOnGr0v)
  * Backup Mirror: lethanhtaicute2006@gmail.com (Folder: anime-web, ID: 1vTU_kEXo6AfLeq59hixKb_oZCt0msNL9)
  */
 
@@ -12,7 +12,7 @@ const SA_PATH = path.join(process.env.HOME || '', '.config', 'rclone', 'service-
 const ANIME_JSON_PATH = path.join(__dirname, '..', 'data', 'anime.json');
 const PUBLIC_ANIME_JSON_PATH = path.join(__dirname, '..', 'public', 'anime.json');
 
-const PRIMARY_FOLDER_ID = '19QRZsgq6PtsScLvKR-5vlthDMW4Dhe1C'; // anime-vietsub (lethanhtaicute@gmail.com)
+const PRIMARY_FOLDER_ID = '1RmGftWPwWGBOTG5p-qJhgP5EJSOnGr0v'; // anime-vietsub (hanhtinh999@gmail.com)
 const BACKUP_FOLDER_ID = '1vTU_kEXo6AfLeq59hixKb_oZCt0msNL9';  // anime-web (2006)
 
 function getServiceAccount() {
