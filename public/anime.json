@@ -641,9 +641,20 @@
         "filename": "chitose_ep21_bilingual.mp4",
         "gdriveId": "1PbAVA8xF55VFul7Es5UMDSexKFUWE2at",
         "backupId": "1PHftWrWUsmi4UTGIGZi0n1vBgof_ZrRb"
+      },
+      {
+        "id": "ep-22-bilingual",
+        "episodeNumber": 22,
+        "title": "Tập 22 : Taking Back Last Summer",
+        "videoUrl": "https://drive.google.com/open?id=1C0zEiVuZh59sLLDnqb3Iy7wDVRdRPYP_",
+        "duration": "36:36",
+        "createdAt": "2026-12-09T01:21:24.232177Z",
+        "filename": "chitose_ep22_bilingual.mp4",
+        "gdriveId": "1C0zEiVuZh59sLLDnqb3Iy7wDVRdRPYP_",
+        "backupId": "1Xkcqb37NBRHczzxO7cjocb3o9GKSSLQk"
       }
     ],
     "createdAt": "2026-10-15T02:18:15.704201Z",
-    "updatedAt": "2026-12-03T03:27:44.735Z"
+    "updatedAt": "2026-12-09T01:21:24.232190Z"
   }
 ]
