@@ -685,9 +685,20 @@
         "filename": "chitose_ep22_bilingual.mp4",
         "gdriveId": "1C0zEiVuZh59sLLDnqb3Iy7wDVRdRPYP_",
         "backupId": "1Xkcqb37NBRHczzxO7cjocb3o9GKSSLQk"
+      },
+      {
+        "id": "ep-23-bilingual",
+        "episodeNumber": 23,
+        "title": "Tập 23 : Spread That Passion",
+        "videoUrl": "https://drive.google.com/open?id=1Fb63nnhXVKeq1hYnzfpG7437bz2kLI5M",
+        "duration": "37:51",
+        "createdAt": "2026-12-20T04:13:11.680957Z",
+        "filename": "chitose_ep23_bilingual.mp4",
+        "gdriveId": "1Fb63nnhXVKeq1hYnzfpG7437bz2kLI5M",
+        "backupId": "1c7_1Y3wwuazawrvJZkKiZE2SkWKaqJBj"
       }
     ],
     "createdAt": "2026-10-15T02:18:15.704201Z",
-    "updatedAt": "2026-12-09T01:21:24.214346Z"
+    "updatedAt": "2026-12-20T04:13:11.681424Z"
   }
 ]
