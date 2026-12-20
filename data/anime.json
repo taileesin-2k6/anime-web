@@ -564,10 +564,21 @@
         "filename": "blue_ep10_bilingual.mp4",
         "gdriveId": "14xr8MbsuLK7yeP7sxEBGu3aCwsz6XuXh",
         "backupId": "1DsbnMhmuembtXnhUxnuGULwY3n6U667M"
+      },
+      {
+        "id": "ep-11-bilingual",
+        "episodeNumber": 11,
+        "title": "Tập 11 : As Time Goes By",
+        "videoUrl": "https://drive.google.com/open?id=1GnUajRdCFei2VG_goi0Ioo2IImK7G5uP",
+        "duration": "39:50",
+        "createdAt": "2026-12-20T11:08:37.536076Z",
+        "filename": "blue_ep11_bilingual.mp4",
+        "gdriveId": "1GnUajRdCFei2VG_goi0Ioo2IImK7G5uP",
+        "backupId": "17j3lSTUtkWgK0lOptj__AXvQlAuSmQzD"
       }
     ],
     "createdAt": "2026-10-04T13:27:21.144458Z",
-    "updatedAt": "2026-12-15T00:54:06.907949Z"
+    "updatedAt": "2026-12-20T11:08:37.536634Z"
   },
   {
     "id": "chitose-kun-wa-ramune-bin-no-naka",
